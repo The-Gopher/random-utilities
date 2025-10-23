@@ -1,31 +1,43 @@
-import React, { useState } from 'react';
+import React, { useState, ChangeEvent } from 'react';
 import './App.css';
 
-function App() {
-  const [svgContent, setSvgContent] = useState(null);
-  const [transforms, setTransforms] = useState([]);
-  const [fileName, setFileName] = useState('');
-  const [error, setError] = useState('');
+interface Transform {
+  index: number;
+  element: string;
+  id: string;
+  class: string;
+  originalTransform: string;
+  computedMatrix: number[];
+  matrixString: string;
+}
 
-  const parseTransform = (transformString) => {
+type Matrix = [number, number, number, number, number, number];
+
+function App() {
+  const [svgContent, setSvgContent] = useState<string | null>(null);
+  const [transforms, setTransforms] = useState<Transform[]>([]);
+  const [fileName, setFileName] = useState<string>('');
+  const [error, setError] = useState<string>('');
+
+  const parseTransform = (transformString: string): Matrix => {
     // Parse transform string and apply to identity matrix
-    const matrix = [1, 0, 0, 1, 0, 0]; // [a, b, c, d, e, f]
+    const matrix: Matrix = [1, 0, 0, 1, 0, 0]; // [a, b, c, d, e, f]
     
     if (!transformString) return matrix;
 
     // Regular expressions for different transform types
     const transformRegex = /(\w+)\s*\(([^)]+)\)/g;
-    let match;
+    let match: RegExpExecArray | null;
 
     while ((match = transformRegex.exec(transformString)) !== null) {
       const type = match[1];
       const values = match[2].split(/[\s,]+/).map(v => parseFloat(v));
 
-      let newMatrix = [1, 0, 0, 1, 0, 0];
+      let newMatrix: Matrix = [1, 0, 0, 1, 0, 0];
 
       switch (type) {
         case 'matrix':
-          newMatrix = values.length === 6 ? values : newMatrix;
+          newMatrix = values.length === 6 ? values as Matrix : newMatrix;
           break;
         case 'translate':
           const tx = values[0] || 0;
@@ -85,7 +97,7 @@ function App() {
     return matrix;
   };
 
-  const extractTransforms = (svgString) => {
+  const extractTransforms = (svgString: string): Transform[] => {
     const parser = new DOMParser();
     const doc = parser.parseFromString(svgString, 'image/svg+xml');
     
@@ -95,18 +107,20 @@ function App() {
       throw new Error('Invalid SVG file');
     }
 
-    const transformElements = [];
+    const transformElements: Transform[] = [];
     const elements = doc.querySelectorAll('[transform]');
 
     elements.forEach((element, index) => {
       const transformAttr = element.getAttribute('transform');
+      if (!transformAttr) return;
+      
       const matrix = parseTransform(transformAttr);
       
       transformElements.push({
         index: index + 1,
         element: element.tagName,
         id: element.id || '',
-        class: element.className.baseVal || '',
+        class: (element as SVGElement).className.baseVal || '',
         originalTransform: transformAttr,
         computedMatrix: matrix,
         matrixString: `matrix(${matrix.map(v => v.toFixed(6)).join(', ')})`
@@ -116,8 +130,8 @@ function App() {
     return transformElements;
   };
 
-  const handleFileUpload = (event) => {
-    const file = event.target.files[0];
+  const handleFileUpload = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
     if (!file) return;
 
     setFileName(file.name);
@@ -133,12 +147,12 @@ function App() {
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
-        const content = e.target.result;
+        const content = e.target?.result as string;
         setSvgContent(content);
         const extractedTransforms = extractTransforms(content);
         setTransforms(extractedTransforms);
       } catch (err) {
-        setError(err.message || 'Error parsing SVG file');
+        setError((err as Error).message || 'Error parsing SVG file');
         setSvgContent(null);
         setTransforms([]);
       }
