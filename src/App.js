@@ -1,0 +1,214 @@
+import React, { useState } from 'react';
+import './App.css';
+
+function App() {
+  const [svgContent, setSvgContent] = useState(null);
+  const [transforms, setTransforms] = useState([]);
+  const [fileName, setFileName] = useState('');
+  const [error, setError] = useState('');
+
+  const parseTransform = (transformString) => {
+    // Parse transform string and apply to identity matrix
+    const matrix = [1, 0, 0, 1, 0, 0]; // [a, b, c, d, e, f]
+    
+    if (!transformString) return matrix;
+
+    // Regular expressions for different transform types
+    const transformRegex = /(\w+)\s*\(([^)]+)\)/g;
+    let match;
+
+    while ((match = transformRegex.exec(transformString)) !== null) {
+      const type = match[1];
+      const values = match[2].split(/[\s,]+/).map(v => parseFloat(v));
+
+      let newMatrix = [1, 0, 0, 1, 0, 0];
+
+      switch (type) {
+        case 'matrix':
+          newMatrix = values.length === 6 ? values : newMatrix;
+          break;
+        case 'translate':
+          const tx = values[0] || 0;
+          const ty = values[1] || 0;
+          newMatrix = [1, 0, 0, 1, tx, ty];
+          break;
+        case 'scale':
+          const sx = values[0] || 1;
+          const sy = values[1] !== undefined ? values[1] : sx;
+          newMatrix = [sx, 0, 0, sy, 0, 0];
+          break;
+        case 'rotate':
+          const angle = values[0] || 0;
+          const rad = (angle * Math.PI) / 180;
+          const cos = Math.cos(rad);
+          const sin = Math.sin(rad);
+          if (values.length === 3) {
+            // rotate with center point
+            const cx = values[1];
+            const cy = values[2];
+            // translate(-cx, -cy) * rotate(angle) * translate(cx, cy)
+            newMatrix = [
+              cos, sin, -sin, cos,
+              -cx * cos + cy * sin + cx,
+              -cx * sin - cy * cos + cy
+            ];
+          } else {
+            newMatrix = [cos, sin, -sin, cos, 0, 0];
+          }
+          break;
+        case 'skewX':
+          const skewXAngle = values[0] || 0;
+          const tanX = Math.tan((skewXAngle * Math.PI) / 180);
+          newMatrix = [1, 0, tanX, 1, 0, 0];
+          break;
+        case 'skewY':
+          const skewYAngle = values[0] || 0;
+          const tanY = Math.tan((skewYAngle * Math.PI) / 180);
+          newMatrix = [1, tanY, 0, 1, 0, 0];
+          break;
+        default:
+          break;
+      }
+
+      // Multiply matrices: matrix = newMatrix * matrix
+      const [a, b, c, d, e, f] = matrix;
+      const [na, nb, nc, nd, ne, nf] = newMatrix;
+      
+      matrix[0] = na * a + nb * c;
+      matrix[1] = na * b + nb * d;
+      matrix[2] = nc * a + nd * c;
+      matrix[3] = nc * b + nd * d;
+      matrix[4] = ne * a + nf * c + e;
+      matrix[5] = ne * b + nf * d + f;
+    }
+
+    return matrix;
+  };
+
+  const extractTransforms = (svgString) => {
+    const parser = new DOMParser();
+    const doc = parser.parseFromString(svgString, 'image/svg+xml');
+    
+    // Check for parsing errors
+    const parserError = doc.querySelector('parsererror');
+    if (parserError) {
+      throw new Error('Invalid SVG file');
+    }
+
+    const transformElements = [];
+    const elements = doc.querySelectorAll('[transform]');
+
+    elements.forEach((element, index) => {
+      const transformAttr = element.getAttribute('transform');
+      const matrix = parseTransform(transformAttr);
+      
+      transformElements.push({
+        index: index + 1,
+        element: element.tagName,
+        id: element.id || '',
+        class: element.className.baseVal || '',
+        originalTransform: transformAttr,
+        computedMatrix: matrix,
+        matrixString: `matrix(${matrix.map(v => v.toFixed(6)).join(', ')})`
+      });
+    });
+
+    return transformElements;
+  };
+
+  const handleFileUpload = (event) => {
+    const file = event.target.files[0];
+    if (!file) return;
+
+    setFileName(file.name);
+    setError('');
+
+    if (!file.type.includes('svg')) {
+      setError('Please upload an SVG file');
+      setSvgContent(null);
+      setTransforms([]);
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      try {
+        const content = e.target.result;
+        setSvgContent(content);
+        const extractedTransforms = extractTransforms(content);
+        setTransforms(extractedTransforms);
+      } catch (err) {
+        setError(err.message || 'Error parsing SVG file');
+        setSvgContent(null);
+        setTransforms([]);
+      }
+    };
+    reader.onerror = () => {
+      setError('Error reading file');
+      setSvgContent(null);
+      setTransforms([]);
+    };
+    reader.readAsText(file);
+  };
+
+  return (
+    <div className="App">
+      <h1>SVG Transform Viewer</h1>
+      
+      <div className="upload-section">
+        <div className="file-input-wrapper">
+          <label htmlFor="svg-upload" className="file-input-label">
+            Choose SVG File
+          </label>
+          <input
+            id="svg-upload"
+            type="file"
+            accept=".svg,image/svg+xml"
+            onChange={handleFileUpload}
+            className="file-input"
+          />
+          {fileName && <div className="file-name">Selected: {fileName}</div>}
+        </div>
+      </div>
+
+      {error && <div className="error">{error}</div>}
+
+      {svgContent && (
+        <div className="svg-preview">
+          <h2>SVG Preview</h2>
+          <div className="svg-container" dangerouslySetInnerHTML={{ __html: svgContent }} />
+        </div>
+      )}
+
+      {svgContent && (
+        <div className="transforms-section">
+          <h2>Extracted Transforms ({transforms.length})</h2>
+          {transforms.length === 0 ? (
+            <div className="no-transforms">No transforms found in this SVG</div>
+          ) : (
+            transforms.map((transform, idx) => (
+              <div key={idx} className="transform-item">
+                <div className="transform-element">
+                  &lt;{transform.element}
+                  {transform.id && ` id="${transform.id}"`}
+                  {transform.class && ` class="${transform.class}"`}
+                  &gt;
+                </div>
+                <div className="transform-original">
+                  <span className="transform-label">Original Transform:</span>
+                  <code className="transform-value">{transform.originalTransform}</code>
+                </div>
+                <div className="transform-applied">
+                  <span className="transform-label">Applied Matrix:</span>
+                  <code className="transform-matrix">{transform.matrixString}</code>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
